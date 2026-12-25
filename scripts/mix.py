@@ -109,10 +109,16 @@ if not mix:  # 소리 파일이 하나도 없으면 (ElevenLabs 를 쓰지 않�
 # level=0 · 기본값(켜짐)이면 제한한 뒤 소리를 다시 키워서 최고점이 0dB 를 넘는다
 fc.append(f'{"".join(mix)}amix=inputs={len(mix)}:normalize=0,alimiter=limit=0.8:level=0,atrim=0:{DUR},afade=t=out:st={DUR-0.6}:d=0.6[out]')
 out = os.path.join(DIR, 'renders/video.mp4')
-cmd = ['ffmpeg', '-y', '-v', 'error', '-framerate', str(FPS), '-i', os.path.join(DIR, 'renders/frames/f%05d.png'), *inputs,
-       '-filter_complex', ';'.join(fc), '-map', '0:v', '-map', '[out]', '-c:v', 'libx264', '-crf', '16', '-preset', 'slow',
+# 두 단계로 나눈다. 프레임 입력과 소리 필터 그래프를 한 명령에 넣으면 ffmpeg 9.1(Windows)에서 12프레임째에 멈췄다(소리만·영상만은 1~2초에 끝난다).
+# 필터의 입력 번호는 0번이 프레임이라는 가정으로 매겼으므로, 소리 단계에서는 0번 자리에 빈 소리 입력을 둔다
+wav = os.path.join(DIR, 'renders/mix.wav')
+subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-t', '0.1', '-i', 'anullsrc=r=48000:cl=stereo', *inputs,
+                '-filter_complex', ';'.join(fc), '-map', '[out]', '-ar', '48000', '-t', str(DUR), wav], check=True, stdin=subprocess.DEVNULL)
+cmd = ['ffmpeg', '-y', '-v', 'error', '-framerate', str(FPS), '-i', os.path.join(DIR, 'renders/frames/f%05d.png'), '-i', wav,
+       '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-crf', '16', '-preset', 'slow',
        '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-t', str(DUR), '-movflags', '+faststart', out]
-subprocess.run(cmd, check=True)
+subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL)
+os.remove(wav)
 print(out)
 
 # 귀로 들을 수 없으니 흔한 실수 세 가지를 숫자로 확인한다. 경고가 나오면 video.json 만 고치고 mix.py 를 다시 실행한다
